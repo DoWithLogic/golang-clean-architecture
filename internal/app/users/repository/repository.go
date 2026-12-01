@@ -2,88 +2,103 @@ package repository
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 
 	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users"
 	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/entities"
 	"github.com/DoWithLogic/golang-clean-architecture/pkg/observability/instrumentation"
-	"github.com/DoWithLogic/golang-clean-architecture/pkg/response"
-	"github.com/DoWithLogic/golang-clean-architecture/pkg/response/app_error"
 	"gorm.io/gorm"
 )
 
-type repository struct {
+var _ users.Repository = (*Repository)(nil)
+
+type txContextKey struct{}
+
+// Repository is the GORM-backed persistence adapter implementing all user persistence ports.
+type Repository struct {
 	db *gorm.DB
 }
 
-func NewRepository(db *gorm.DB) *repository {
-	return &repository{db: db}
+func NewRepository(db *gorm.DB) *Repository {
+	return &Repository{db: db}
 }
 
-func (r *repository) WithTx(ctx context.Context, opt *sql.TxOptions, cb func(tx users.Repository) error) error {
-	tx := r.db.Begin(opt)
-
-	if err := cb(&repository{db: tx}); err != nil {
-		if errRollback := tx.Rollback(); errRollback != nil {
-			return err
-		}
+func (r *Repository) dbFromContext(ctx context.Context) *gorm.DB {
+	if tx, ok := ctx.Value(txContextKey{}).(*gorm.DB); ok && tx != nil {
+		return tx.WithContext(ctx)
 	}
-
-	return tx.Commit().Error
+	return r.db.WithContext(ctx)
 }
 
-func (r *repository) AddUser(ctx context.Context, user *entities.User) error {
+func (r *Repository) WithinTransaction(ctx context.Context, fn func(ctx context.Context) error) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return fn(context.WithValue(ctx, txContextKey{}, tx))
+	})
+}
+
+func (r *Repository) AddUser(ctx context.Context, user *entities.User) error {
 	ctx, span := instrumentation.NewTraceSpan(ctx, "AddUserRepo")
 	defer span.End()
 
-	return r.db.WithContext(ctx).Create(user).Error
+	model := toUserModel(user)
+	if err := r.dbFromContext(ctx).Create(model).Error; err != nil {
+		return err
+	}
+
+	user.ID = model.ID
+	return nil
 }
 
-func (r *repository) IsUserExists(ctx context.Context, contactValue string) bool {
+func (r *Repository) IsUserExists(ctx context.Context, contactValue string) (bool, error) {
 	ctx, span := instrumentation.NewTraceSpan(ctx, "IsUserExistsRepo")
 	defer span.End()
 
 	var count int64
-	if err := r.db.WithContext(ctx).Model(&entities.User{}).Where("contact_value = ?", contactValue).Count(&count).Error; err != nil {
-		return false
+	err := r.dbFromContext(ctx).
+		Model(&userModel{}).
+		Where("contact_value = ?", contactValue).
+		Count(&count).Error
+	if err != nil {
+		return false, err
 	}
 
-	return count > 0
+	return count > 0, nil
 }
 
-func (r *repository) UserDetail(ctx context.Context, opts ...entities.UserDetailOption) (user entities.User, err error) {
+func (r *Repository) UserDetail(ctx context.Context, opts ...entities.UserDetailOption) (entities.User, error) {
 	ctx, span := instrumentation.NewTraceSpan(ctx, "UserDetailRepo")
 	defer span.End()
 
-	request := new(entities.UserDetailRequest)
-	for _, opt := range opts {
-		opt.Apply(request)
+	filter := entities.NewUserFilter(opts...)
+	if filter.IsEmpty() {
+		return entities.User{}, entities.ErrEmptyLookupCriteria
 	}
 
-	baseQuery := r.db.WithContext(ctx).Model(&entities.User{})
-	if request.ID != nil {
-		baseQuery = baseQuery.Where("id = ?", request.ID)
+	query := r.dbFromContext(ctx).Model(&userModel{})
+	if filter.ID != nil {
+		query = query.Where("id = ?", *filter.ID)
+	}
+	if filter.ContactValue != nil {
+		query = query.Where("contact_value = ?", *filter.ContactValue)
 	}
 
-	if request.ContactValue != nil {
-		baseQuery = baseQuery.Where("contact_value = ?", request.ContactValue)
-	}
-
-	if err := baseQuery.Take(&user).Error; err != nil {
+	var model userModel
+	if err := query.Take(&model).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return user, response.NotFound(app_error.ErrUserNotFound)
+			return entities.User{}, entities.ErrUserNotFound
 		}
-
-		return user, err
+		return entities.User{}, err
 	}
 
-	return user, nil
+	return model.toEntity(), nil
 }
 
-func (r *repository) UpdateUser(ctx context.Context, user *entities.UpdateUser) error {
+func (r *Repository) UpdateUser(ctx context.Context, changes *entities.UserChanges) error {
 	ctx, span := instrumentation.NewTraceSpan(ctx, "UpdateUserRepo")
 	defer span.End()
 
-	return r.db.WithContext(ctx).Model(&entities.User{}).Where("id = ?", user.ID).Updates(user).Error
+	return r.dbFromContext(ctx).
+		Model(&userModel{}).
+		Where("id = ?", changes.ID).
+		Updates(toUpdateColumns(changes)).Error
 }

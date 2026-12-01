@@ -1,316 +1,338 @@
 package usecase_test
 
-// import (
-// 	"context"
-// 	"database/sql"
-// 	"errors"
-// 	"fmt"
-// 	"testing"
-// 	"time"
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
 
-// 	"github.com/DoWithLogic/golang-clean-architecture/config"
-// 	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/dtos"
-// 	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/entities"
-// 	mocks "github.com/DoWithLogic/golang-clean-architecture/internal/app/users/mock"
-// 	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/usecase"
-// 	"github.com/DoWithLogic/golang-clean-architecture/pkg/app_crypto"
-// 	"github.com/DoWithLogic/golang-clean-architecture/pkg/app_jwt"
-// 	"github.com/DoWithLogic/golang-clean-architecture/pkg/app_redis"
-// 	"github.com/DoWithLogic/golang-clean-architecture/pkg/apperror"
-// 	"github.com/go-faker/faker/v4"
-// 	"github.com/stretchr/testify/require"
-// 	"go.uber.org/mock/gomock"
-// )
+	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users"
+	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/dtos"
+	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/entities"
+	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/usecase"
+	mocks "github.com/DoWithLogic/golang-clean-architecture/mocks/users"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+)
 
-// const (
-// 	KeyUnitTest = "DoWithLogic!@#"
-// )
+type fixedClock struct {
+	now time.Time
+}
 
-// func createUserMatcher(user entities.User) gomock.Matcher {
-// 	return eqUserMatcher{
-// 		users: user,
-// 	}
-// }
+func (c fixedClock) Now() time.Time { return c.now }
 
-// type eqUserMatcher struct {
-// 	users entities.User
-// }
+func strPtr(s string) *string { return &s }
 
-// func (e eqUserMatcher) Matches(x interface{}) bool {
-// 	arg, ok := x.(entities.User)
-// 	if !ok {
-// 		return false
-// 	}
+type useCaseMocks struct {
+	repo   *mocks.MockRepository
+	hasher *mocks.MockPasswordHasher
+	tokens *mocks.MockTokenGenerator
+}
 
-// 	return arg.Fullname == e.users.Fullname &&
-// 		arg.PhoneNumber == e.users.PhoneNumber &&
-// 		arg.UserType == e.users.UserType &&
-// 		arg.IsActive == e.users.IsActive
-// }
+func newUseCaseMocks(t *testing.T) useCaseMocks {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	return useCaseMocks{
+		repo:   mocks.NewMockRepository(ctrl),
+		hasher: mocks.NewMockPasswordHasher(ctrl),
+		tokens: mocks.NewMockTokenGenerator(ctrl),
+	}
+}
 
-// func (e eqUserMatcher) String() string {
-// 	return fmt.Sprintf("%v", e.users.Fullname)
-// }
+func TestNewUseCase_ValidatesRequiredDependencies(t *testing.T) {
+	_, err := usecase.NewUseCase(usecase.Dependencies{})
+	require.Error(t, err)
+}
 
-// func Test_usecase_CreateUser(t *testing.T) {
-// 	ctrl := gomock.NewController(t)
-// 	defer ctrl.Finish()
+func TestSignUpUseCase(t *testing.T) {
+	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	dbErr := errors.New("connection refused")
+	validInput := dtos.SignUpInput{
+		Name:         "Alice",
+		ContactType:  entities.ContactTypeEmail,
+		ContactValue: "alice@example.com",
+		Password:     "plain-secret",
+	}
 
-// 	redis := app_redis.NewRedis(nil)
-// 	appJwt := app_jwt.NewJWT(config.JWTConfig{Key: KeyUnitTest, Expired: 60, Label: "XXXX"}, redis)
+	tests := []struct {
+		name    string
+		input   dtos.SignUpInput
+		setup   func(m useCaseMocks)
+		wantErr error
+	}{
+		{
+			name:  "creates user with hashed password and pending status",
+			input: validInput,
+			setup: func(m useCaseMocks) {
+				m.hasher.EXPECT().Hash("plain-secret").Return("hashed-secret")
+				m.repo.EXPECT().IsUserExists(gomock.Any(), "alice@example.com").Return(false, nil)
+				m.repo.EXPECT().AddUser(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, u *entities.User) error {
+					require.Equal(t, "Alice", u.Name)
+					require.Equal(t, entities.ContactTypeEmail, u.ContactType)
+					require.Equal(t, "alice@example.com", u.ContactValue)
+					require.Equal(t, "hashed-secret", u.Password)
+					require.Equal(t, entities.UserStatusPending, u.Status)
+					require.Equal(t, now, u.CreatedAt)
+					return nil
+				})
+			},
+		},
+		{
+			name:  "returns ErrUserAlreadyExists when contact is taken",
+			input: validInput,
+			setup: func(m useCaseMocks) {
+				m.hasher.EXPECT().Hash("plain-secret").Return("hashed-secret")
+				m.repo.EXPECT().IsUserExists(gomock.Any(), "alice@example.com").Return(true, nil)
+			},
+			wantErr: entities.ErrUserAlreadyExists,
+		},
+		{
+			name:  "propagates storage error from existence check",
+			input: validInput,
+			setup: func(m useCaseMocks) {
+				m.hasher.EXPECT().Hash("plain-secret").Return("hashed-secret")
+				m.repo.EXPECT().IsUserExists(gomock.Any(), "alice@example.com").Return(false, dbErr)
+			},
+			wantErr: dbErr,
+		},
+		{
+			name: "rejects empty password before calling persistence",
+			input: dtos.SignUpInput{
+				Name:         "Alice",
+				ContactType:  entities.ContactTypeEmail,
+				ContactValue: "alice@example.com",
+			},
+			setup:   func(useCaseMocks) {},
+			wantErr: entities.ErrEmptyPassword,
+		},
+	}
 
-// 	crypto := app_crypto.NewCrypto(KeyUnitTest)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newUseCaseMocks(t)
+			tt.setup(m)
 
-// 	ctx := context.TODO()
-// 	repo := mocks.NewMockRepository(ctrl)
-// 	uc := usecase.NewUseCase(
-// 		repo,
-// 		appJwt,
-// 		crypto,
-// 	)
+			uc, err := usecase.NewSignUpUseCase(m.repo, m.repo, m.hasher, fixedClock{now: now})
+			require.NoError(t, err)
 
-// 	newUser := dtos.CreateUserRequest{
-// 		FullName:    "fullname",
-// 		PhoneNumber: "081236548974",
-// 		Email:       "martinyonatann@testing.com",
-// 		Password:    "testingPwd",
-// 	}
+			err = uc.SignUp(context.Background(), tt.input)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
 
-// 	t.Run("positive_case_create_user", func(t *testing.T) {
-// 		repo.EXPECT().IsUserExist(gomock.Any(), newUser.Email).Return(false)
+func TestLoginUseCase(t *testing.T) {
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	ttl := 60 * time.Minute
+	storedUser := entities.User{
+		ID:           42,
+		ContactType:  entities.ContactTypeEmail,
+		ContactValue: "martin@test.com",
+		Password:     "hashed-password",
+	}
 
-// 		repo.EXPECT().
-// 			SaveNewUser(gomock.Any(),
-// 				createUserMatcher(
-// 					entities.User{
-// 						Fullname:    newUser.FullName,
-// 						PhoneNumber: newUser.PhoneNumber,
-// 						UserType:    constant.UserTypeRegular,
-// 						IsActive:    true,
-// 					},
-// 				)).
-// 			Return(int64(1), nil)
+	tests := []struct {
+		name    string
+		input   dtos.UserLoginInput
+		setup   func(m useCaseMocks)
+		want    dtos.UserLoginOutput
+		wantErr error
+	}{
+		{
+			name: "authenticates valid credentials and mints token with exact TTL",
+			input: dtos.UserLoginInput{
+				ContactType:  entities.ContactTypeEmail,
+				ContactValue: "martin@test.com",
+				Password:     "secret",
+			},
+			setup: func(m useCaseMocks) {
+				m.repo.EXPECT().UserDetail(gomock.Any(), gomock.Any()).Return(storedUser, nil)
+				m.hasher.EXPECT().Hash("secret").Return("hashed-password")
+				m.tokens.EXPECT().GenerateAccessToken(users.TokenClaims{
+					UserID:       42,
+					ContactType:  entities.ContactTypeEmail,
+					ContactValue: "martin@test.com",
+					ExpiresAt:    now.Add(ttl),
+				}).Return("signed-jwt", nil)
+			},
+			want: dtos.UserLoginOutput{AccessToken: "signed-jwt", ExpiredAt: 3600},
+		},
+		{
+			name: "returns ErrInvalidCredentials on wrong password",
+			input: dtos.UserLoginInput{
+				ContactType:  entities.ContactTypeEmail,
+				ContactValue: "martin@test.com",
+				Password:     "wrong",
+			},
+			setup: func(m useCaseMocks) {
+				m.repo.EXPECT().UserDetail(gomock.Any(), gomock.Any()).Return(storedUser, nil)
+				m.hasher.EXPECT().Hash("wrong").Return("different-hash")
+			},
+			wantErr: entities.ErrInvalidCredentials,
+		},
+		{
+			name: "returns ErrUserNotFound when user does not exist",
+			input: dtos.UserLoginInput{
+				ContactType:  entities.ContactTypeEmail,
+				ContactValue: "missing@test.com",
+				Password:     "secret",
+			},
+			setup: func(m useCaseMocks) {
+				m.repo.EXPECT().UserDetail(gomock.Any(), gomock.Any()).Return(entities.User{}, entities.ErrUserNotFound)
+			},
+			wantErr: entities.ErrUserNotFound,
+		},
+	}
 
-// 		userID, err := uc.Create(ctx, newUser)
-// 		require.NoError(t, err)
-// 		require.NotNil(t, userID)
-// 	})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newUseCaseMocks(t)
+			tt.setup(m)
 
-// 	t.Run("negative_email_already_use", func(t *testing.T) {
-// 		repo.EXPECT().IsUserExist(gomock.Any(), newUser.Email).Return(true)
+			uc, err := usecase.NewLoginUseCase(m.repo, m.hasher, m.tokens, fixedClock{now: now}, ttl)
+			require.NoError(t, err)
 
-// 		userID, err := uc.Create(ctx, newUser)
-// 		require.EqualError(t, apperror.ErrEmailAlreadyExist, err.Error())
-// 		require.Equal(t, userID, int64(0))
-// 	})
+			out, err := uc.Login(context.Background(), tt.input)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tt.want, out)
+		})
+	}
+}
 
-// 	t.Run("negative_case_create_user_error_repo", func(t *testing.T) {
-// 		repo.EXPECT().IsUserExist(gomock.Any(), newUser.Email).Return(false)
+func TestUserDetailUseCase(t *testing.T) {
+	t.Run("returns mapped user output by ID", func(t *testing.T) {
+		m := newUseCaseMocks(t)
+		uc, err := usecase.NewUserDetailUseCase(m.repo)
+		require.NoError(t, err)
 
-// 		repo.EXPECT().
-// 			SaveNewUser(gomock.Any(),
-// 				createUserMatcher(
-// 					entities.User{
-// 						Fullname:    "fullname",
-// 						PhoneNumber: "081236548974",
-// 						UserType:    constant.UserTypeRegular,
-// 						IsActive:    true,
-// 					},
-// 				)).
-// 			Return(int64(0), sql.ErrNoRows)
+		expected := entities.User{
+			ID:           1,
+			Name:         "Martin",
+			ContactType:  entities.ContactTypeEmail,
+			ContactValue: "martin@test.com",
+			Status:       entities.UserStatusActive,
+		}
+		m.repo.EXPECT().UserDetail(gomock.Any(), gomock.Any()).Return(expected, nil)
 
-// 		userID, err := uc.Create(ctx, newUser)
-// 		require.Error(t, err)
-// 		require.EqualError(t, sql.ErrNoRows, err.Error())
-// 		require.Equal(t, userID, int64(0))
-// 	})
-// }
+		got, err := uc.UserDetail(context.Background(), dtos.UserDetailByIDQuery{ID: 1})
+		require.NoError(t, err)
+		require.Equal(t, dtos.ToUserOutput(expected), got)
+	})
 
-// func Test_usecase_UpdateUserStatus(t *testing.T) {
-// 	ctrl := gomock.NewController(t)
-// 	defer ctrl.Finish()
+	t.Run("rejects nil query", func(t *testing.T) {
+		m := newUseCaseMocks(t)
+		uc, err := usecase.NewUserDetailUseCase(m.repo)
+		require.NoError(t, err)
 
-// 	crypto := app_crypto.NewCrypto(KeyUnitTest)
-// 	redis := app_redis.NewRedis(nil)
-// 	appJwt := app_jwt.NewJWT(config.JWTConfig{Key: KeyUnitTest, Expired: 60, Label: "XXXX"}, redis)
-// 	ctx := context.Background()
-// 	repo := mocks.NewMockRepository(ctrl)
-// 	uc := usecase.NewUseCase(
-// 		repo,
-// 		appJwt,
-// 		crypto,
-// 	)
+		_, err = uc.UserDetail(context.Background(), nil)
+		require.ErrorIs(t, err, entities.ErrEmptyLookupCriteria)
+	})
+}
 
-// 	args := dtos.UpdateUserStatusRequest{
-// 		UserID: 1,
-// 		UpdateUserStatus: dtos.UpdateUserStatus{
-// 			Status: constant.UserActive,
-// 		},
-// 	}
+func TestUserUpdateUseCase(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
-// 	t.Run("positive_case_UpdateUserStatus", func(t *testing.T) {
-// 		repo.EXPECT().
-// 			GetUserByID(gomock.Any(), args.UserID, gomock.Any()).
-// 			Return(entities.User{UserID: 1, IsActive: true}, nil)
+	t.Run("updates user atomically inside transaction with hashed password", func(t *testing.T) {
+		m := newUseCaseMocks(t)
+		uc, err := usecase.NewUserUpdateUseCase(m.repo, m.repo, m.repo, m.repo, m.hasher, fixedClock{now: now})
+		require.NoError(t, err)
 
-// 		repo.EXPECT().
-// 			UpdateUserStatusByID(gomock.Any(), gomock.Any()).
-// 			Return(nil)
+		m.repo.EXPECT().UserDetail(gomock.Any(), gomock.Any()).Return(entities.User{ID: 5, Name: "Old"}, nil)
+		m.repo.EXPECT().IsUserExists(gomock.Any(), "new@example.com").Return(false, nil)
+		m.hasher.EXPECT().Hash("new-pass").Return("hashed-new-pass")
 
-// 		err := uc.UpdateStatus(ctx, args)
-// 		require.NoError(t, err)
-// 	})
+		m.repo.EXPECT().WithinTransaction(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(ctx context.Context, fn func(context.Context) error) error {
+				return fn(ctx)
+			},
+		)
+		m.repo.EXPECT().UpdateUser(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, changes *entities.UserChanges) error {
+				require.Equal(t, int64(5), changes.ID)
+				require.Equal(t, "New", *changes.Name)
+				require.Equal(t, "new@example.com", *changes.ContactValue)
+				require.Equal(t, "hashed-new-pass", *changes.Password)
+				require.Equal(t, now, changes.UpdatedAt)
+				return nil
+			},
+		)
 
-// 	t.Run("negative_case_UpdateUserStatus_GetUserByID_err", func(t *testing.T) {
-// 		repo.EXPECT().
-// 			GetUserByID(gomock.Any(), args.UserID, gomock.Any()).
-// 			Return(entities.User{}, errors.New("something errors"))
+		err = uc.UserUpdate(context.Background(), dtos.UserUpdateInput{
+			ID:           5,
+			Name:         strPtr("New"),
+			ContactValue: strPtr("new@example.com"),
+			Password:     strPtr("new-pass"),
+		})
+		require.NoError(t, err)
+	})
 
-// 		err := uc.UpdateStatus(ctx, args)
-// 		require.Error(t, err)
-// 	})
+	t.Run("returns ErrUserAlreadyExists when new contact value conflicts", func(t *testing.T) {
+		m := newUseCaseMocks(t)
+		uc, err := usecase.NewUserUpdateUseCase(m.repo, m.repo, m.repo, m.repo, m.hasher, fixedClock{now: now})
+		require.NoError(t, err)
 
-// 	t.Run("negative_case_UpdateUserStatus_err", func(t *testing.T) {
-// 		repo.EXPECT().
-// 			GetUserByID(gomock.Any(), args.UserID, gomock.Any()).
-// 			Return(entities.User{UserID: 1, IsActive: true}, nil)
+		m.repo.EXPECT().UserDetail(gomock.Any(), gomock.Any()).Return(entities.User{ID: 5}, nil)
+		m.repo.EXPECT().IsUserExists(gomock.Any(), "taken@example.com").Return(true, nil)
 
-// 		repo.EXPECT().
-// 			UpdateUserStatusByID(gomock.Any(), gomock.Any()).
-// 			Return(errors.New("there was error"))
+		err = uc.UserUpdate(context.Background(), dtos.UserUpdateInput{
+			ID:           5,
+			ContactValue: strPtr("taken@example.com"),
+		})
+		require.ErrorIs(t, err, entities.ErrUserAlreadyExists)
+	})
+}
 
-// 		err := uc.UpdateStatus(ctx, args)
-// 		require.Error(t, err)
-// 	})
+func TestTransitionUserStatusUseCase(t *testing.T) {
+	now := time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)
 
-// }
+	t.Run("transitions status via domain entity and persists changes", func(t *testing.T) {
+		m := newUseCaseMocks(t)
+		uc, err := usecase.NewTransitionUserStatusUseCase(m.repo, m.repo, fixedClock{now: now})
+		require.NoError(t, err)
 
-// func Test_usecase_Detail(t *testing.T) {
-// 	ctrl := gomock.NewController(t)
-// 	defer ctrl.Finish()
+		m.repo.EXPECT().UserDetail(gomock.Any(), gomock.Any()).Return(entities.User{
+			ID:     3,
+			Status: entities.UserStatusPending,
+		}, nil)
+		m.repo.EXPECT().UpdateUser(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, changes *entities.UserChanges) error {
+				require.Equal(t, int64(3), changes.ID)
+				require.NotNil(t, changes.Status)
+				require.Equal(t, entities.UserStatusActive, *changes.Status)
+				require.Equal(t, now, changes.UpdatedAt)
+				return nil
+			},
+		)
 
-// 	crypto := app_crypto.NewCrypto(KeyUnitTest)
-// 	redis := app_redis.NewRedis(nil)
-// 	appJwt := app_jwt.NewJWT(config.JWTConfig{Key: KeyUnitTest, Expired: 60, Label: "XXXX"}, redis)
-// 	ctx := context.Background()
-// 	repo := mocks.NewMockRepository(ctrl)
-// 	uc := usecase.NewUseCase(
-// 		repo,
-// 		appJwt,
-// 		crypto,
-// 	)
+		err = uc.TransitionUserStatus(context.Background(), dtos.TransitionUserStatusInput{
+			ID:     3,
+			Status: entities.UserStatusActive,
+		})
+		require.NoError(t, err)
+	})
 
-// 	var id int64 = 1
+	t.Run("rejects invalid target status without calling updater", func(t *testing.T) {
+		m := newUseCaseMocks(t)
+		uc, err := usecase.NewTransitionUserStatusUseCase(m.repo, m.repo, fixedClock{now: now})
+		require.NoError(t, err)
 
-// 	returnedDetail := entities.User{
-// 		UserID:      id,
-// 		Email:       "test@test.com",
-// 		Fullname:    "test",
-// 		PhoneNumber: "123456789012",
-// 		UserType:    constant.UserTypePremium,
-// 		IsActive:    true,
-// 		CreatedAt:   time.Now(),
-// 	}
+		m.repo.EXPECT().UserDetail(gomock.Any(), gomock.Any()).Return(entities.User{
+			ID:     3,
+			Status: entities.UserStatusPending,
+		}, nil)
 
-// 	t.Run("detail_positive", func(t *testing.T) {
-// 		repo.EXPECT().GetUserByID(gomock.Any(), id).Return(returnedDetail, nil)
-
-// 		detail, err := uc.Detail(ctx, id)
-// 		require.NoError(t, err)
-// 		require.Equal(t, detail, entities.NewUserDetail(returnedDetail))
-// 	})
-
-// 	t.Run("detail_negative_failed_query_detail", func(t *testing.T) {
-// 		repo.EXPECT().GetUserByID(gomock.Any(), id).Return(entities.User{}, sql.ErrNoRows)
-
-// 		detail, err := uc.Detail(ctx, id)
-// 		require.EqualError(t, err, sql.ErrNoRows.Error())
-// 		require.Equal(t, detail, dtos.UserDetailResponse{})
-// 	})
-
-// }
-
-// func Test_usecase_Login(t *testing.T) {
-// 	ctrl := gomock.NewController(t)
-// 	defer ctrl.Finish()
-
-// 	var (
-// 		password = "testing"
-// 		email    = "martin@test.com"
-// 	)
-
-// 	crypto := app_crypto.NewCrypto(KeyUnitTest)
-// 	redis := app_redis.NewRedis(nil)
-// 	appJwt := app_jwt.NewJWT(config.JWTConfig{Key: KeyUnitTest, Expired: 60, Label: "XXXX"}, redis)
-// 	ctx := context.Background()
-// 	repo := mocks.NewMockRepository(ctrl)
-// 	uc := usecase.NewUseCase(
-// 		repo,
-// 		appJwt,
-// 		crypto,
-// 	)
-
-// 	returnedUser := entities.User{
-// 		UserID:   1,
-// 		Email:    email,
-// 		Password: crypto.EncodeSHA256(password),
-// 	}
-
-// 	t.Run("login_positive", func(t *testing.T) {
-// 		repo.EXPECT().GetUserByEmail(gomock.Any(), email).Return(returnedUser, nil)
-
-// 		authData, err := uc.Login(ctx, dtos.UserLoginRequest{Email: email, Password: password})
-// 		require.NoError(t, err)
-// 		require.NotNil(t, authData)
-
-// 	})
-
-// 	t.Run("login_negative_invalid_password", func(t *testing.T) {
-// 		repo.EXPECT().GetUserByEmail(gomock.Any(), email).Return(returnedUser, nil)
-
-// 		authData, err := uc.Login(ctx, dtos.UserLoginRequest{Email: email, Password: "testingpwd"})
-// 		require.EqualError(t, apperror.ErrInvalidPassword, err.Error())
-// 		require.Equal(t, authData, dtos.UserLoginResponse{})
-
-// 	})
-
-// 	t.Run("login_negative_failed_query_email", func(t *testing.T) {
-// 		repo.EXPECT().GetUserByEmail(gomock.Any(), email).Return(entities.User{}, sql.ErrNoRows)
-
-// 		authData, err := uc.Login(ctx, dtos.UserLoginRequest{Email: email, Password: password})
-// 		require.EqualError(t, err, sql.ErrNoRows.Error())
-// 		require.Equal(t, authData, dtos.UserLoginResponse{})
-
-// 	})
-
-// }
-
-// func Test_usecase_PartialUpdate(t *testing.T) {
-// 	ctrl := gomock.NewController(t)
-// 	defer ctrl.Finish()
-
-// 	var (
-// 		request = dtos.UpdateUserRequest{
-// 			UpdateUser: dtos.UpdateUser{
-// 				Fullname:    faker.Name(),
-// 				PhoneNumber: faker.Phonenumber(),
-// 			},
-// 			UserID: 1,
-// 		}
-// 	)
-
-// 	crypto := app_crypto.NewCrypto(KeyUnitTest)
-// 	redis := app_redis.NewRedis(nil)
-// 	appJwt := app_jwt.NewJWT(config.JWTConfig{Key: KeyUnitTest, Expired: 60, Label: "XXXX"}, redis)
-// 	repo := mocks.NewMockRepository(ctrl)
-// 	uc := usecase.NewUseCase(
-// 		repo,
-// 		appJwt,
-// 		crypto,
-// 	)
-
-// 	repo.EXPECT().Atomic(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
-
-// 	err := uc.PartialUpdate(context.Background(), request)
-// 	require.NoError(t, err)
-// }
+		err = uc.TransitionUserStatus(context.Background(), dtos.TransitionUserStatusInput{
+			ID:     3,
+			Status: entities.UserStatus("INVALID"),
+		})
+		require.ErrorIs(t, err, entities.ErrInvalidUserStatus)
+	})
+}

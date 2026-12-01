@@ -3,18 +3,19 @@ package dtos
 import (
 	"time"
 
-	"github.com/DoWithLogic/golang-clean-architecture/pkg/types"
+	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/entities"
 )
 
-type User struct {
-	ID           int64              `json:"id"`
-	Name         string             `json:"name"`
-	ContactType  types.CONTACT_TYPE `json:"contact_type"`
-	ContactValue string             `json:"contact_value"`
-	BirthDate    *string            `json:"birth_date"`
-	Language     *types.LANGUAGE    `json:"language"`
-	Password     string             `json:"password"`
-	Status       types.USER_STATUS  `json:"status"`
-	CreatedAt    time.Time          `json:"created_at"`
-	UpdatedAt    *time.Time         `json:"updated_at"`
+// UserOutput is the transport-agnostic representation of a user crossing the use-case boundary.
+type UserOutput struct {
+	ID           int64
+	Name         string
+	ContactType  entities.ContactType
+	ContactValue string
+	BirthDate    *string
+	Language     *entities.Language
+	Password     string
+	Status       entities.UserStatus
+	CreatedAt    time.Time
+	UpdatedAt    *time.Time
 }

@@ -68,12 +68,18 @@ generate-mocks:
 	@mkdir mocks 2>/dev/null || true
 	@domains="$(if $(DOMAIN),$(DOMAIN),$(DOMAINS))"; \
 	for domain in $$domains; do \
-		for file in repository usecase; do \
-			if [ -f internal/app/$$domain/$$file.go ]; then \
-				echo "Generating mock-app for $$file: $$domain"; \
-				mockgen -source internal/app/$$domain/$$file.go -destination mocks/$$domain/$${file}_mock.go -package=mocks; \
-			fi; \
-		done; \
+		if [ -f internal/app/$$domain/repository.go ]; then \
+			echo "Generating mock-app for repository: $$domain"; \
+			mockgen -destination mocks/$$domain/repository_mock.go -package=mocks github.com/DoWithLogic/golang-clean-architecture/internal/app/$$domain Repository; \
+		fi; \
+		if [ -f internal/app/$$domain/usecase.go ]; then \
+			echo "Generating mock-app for usecase: $$domain"; \
+			mockgen -destination mocks/$$domain/usecase_mock.go -package=mocks github.com/DoWithLogic/golang-clean-architecture/internal/app/$$domain Usecase; \
+		fi; \
+		if [ -f internal/app/$$domain/security.go ]; then \
+			echo "Generating mock-app for security: $$domain"; \
+			mockgen -source internal/app/$$domain/security.go -destination mocks/$$domain/security_mock.go -package=mocks; \
+		fi; \
 	done
 
 
@@ -85,7 +91,7 @@ unit-test:
 	@go test \
 		--race -count=1 -cpu=1 -parallel=1 -timeout=90s -failfast -vet= \
 		-cover -covermode=atomic -coverprofile=./.coverage/unit.out \
-		./internal/users/usecase/...
+		./internal/app/...
 
 ## integration-test: will test with integration tags
 .PHONY: integration-test
@@ -94,7 +100,7 @@ integration-test:
 	@go clean -testcache
 	@go test --race -timeout=90s -failfast \
 		-vet= -cover -covermode=atomic -coverprofile=./.coverage/integration.out -tags=integration \
-		./internal/users/repository/...
+		./tests/...
 
 ## run-integration-test: will run integration test with any dependencies
 .PHONY: run-integration-test

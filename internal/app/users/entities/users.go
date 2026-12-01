@@ -1,42 +1,126 @@
 package entities
 
 import (
+	"crypto/subtle"
+	"strings"
 	"time"
-
-	jwtPkg "github.com/DoWithLogic/golang-clean-architecture/pkg/jwt"
-	"github.com/DoWithLogic/golang-clean-architecture/pkg/types"
-	"github.com/golang-jwt/jwt/v5"
-	"gorm.io/gorm"
 )
 
+// User is the core domain entity representing a registered user.
+// It has zero dependencies on databases, ORMs, HTTP frameworks, or JWT libraries.
 type User struct {
-	ID           int64              `gorm:"column:id;primaryKey;autoIncrement"`
-	Name         string             `gorm:"column:name"`
-	ContactType  types.CONTACT_TYPE `gorm:"column:contact_type"`
-	ContactValue string             `gorm:"column:contact_value"`
-	BirthDate    *string            `gorm:"column:birth_date"`
-	Language     *types.LANGUAGE    `gorm:"column:language"`
-	Password     string             `gorm:"column:password"`
-	Status       types.USER_STATUS  `gorm:"column:status"`
-	CreatedAt    time.Time          `gorm:"column:created_at"`
-	UpdatedAt    *time.Time         `gorm:"column:updated_at"`
-	DeletedAt    gorm.DeletedAt     `gorm:"column:deleted_at;index"`
+	ID           int64
+	Name         string
+	ContactType  ContactType
+	ContactValue string
+	BirthDate    *string
+	Language     *Language
+	Password     string
+	Status       UserStatus
+	CreatedAt    time.Time
+	UpdatedAt    *time.Time
 }
 
-func (u User) IsPasswordValid(password string) bool { return u.Password == password }
-func (User) TableName() string                      { return "users" }
-
-func (u User) ToJWTData(expiresAt int64) *jwtPkg.JWTClaims {
-	expiredTime := time.Now().Add(time.Minute * time.Duration(expiresAt))
-
-	return &jwtPkg.JWTClaims{
-		Data: &jwtPkg.Data{
-			ID:           u.ID,
-			ContactType:  u.ContactType,
-			ContactValue: u.ContactValue,
-		},
-		RegisteredClaims: jwt.RegisteredClaims{
-			ExpiresAt: jwt.NewNumericDate(expiredTime),
-		},
+// NewUser constructs a valid User entity in its initial PENDING state.
+func NewUser(
+	name string,
+	contactType ContactType,
+	contactValue, passwordHash string,
+	now time.Time,
+) (User, error) {
+	trimmedName := strings.TrimSpace(name)
+	if trimmedName == "" {
+		return User{}, ErrEmptyName
 	}
+
+	if !contactType.IsValid() {
+		return User{}, ErrInvalidContactType
+	}
+
+	trimmedContact := strings.TrimSpace(contactValue)
+	if trimmedContact == "" {
+		return User{}, ErrEmptyContactValue
+	}
+
+	if passwordHash == "" {
+		return User{}, ErrEmptyPassword
+	}
+
+	return User{
+		Name:         trimmedName,
+		ContactType:  contactType,
+		ContactValue: trimmedContact,
+		Password:     passwordHash,
+		Status:       UserStatusPending,
+		CreatedAt:    now,
+	}, nil
+}
+
+// IsPasswordValid compares the stored password digest with the provided digest
+// in constant time to avoid timing side-channel leaks.
+func (u User) IsPasswordValid(hashedPassword string) bool {
+	if u.Password == "" || hashedPassword == "" {
+		return false
+	}
+
+	return subtle.ConstantTimeCompare([]byte(u.Password), []byte(hashedPassword)) == 1
+}
+
+// TransitionStatus validates and applies a status change to the user entity.
+func (u *User) TransitionStatus(target UserStatus, now time.Time) (UserChanges, error) {
+	if u.ID <= 0 {
+		return UserChanges{}, ErrInvalidUserID
+	}
+
+	if !target.IsValid() {
+		return UserChanges{}, ErrInvalidUserStatus
+	}
+
+	u.Status = target
+	u.UpdatedAt = &now
+
+	return UserChanges{
+		ID:        u.ID,
+		Status:    &target,
+		UpdatedAt: now,
+	}, nil
+}
+
+// ApplyChanges validates and applies partial profile updates to the user entity.
+func (u *User) ApplyChanges(changes UserChanges, now time.Time) (UserChanges, error) {
+	if u.ID <= 0 {
+		return UserChanges{}, ErrInvalidUserID
+	}
+
+	if err := changes.Validate(); err != nil {
+		return UserChanges{}, err
+	}
+
+	changes.ID = u.ID
+	changes.UpdatedAt = now
+
+	if changes.Name != nil {
+		u.Name = *changes.Name
+	}
+	if changes.ContactType != nil {
+		u.ContactType = *changes.ContactType
+	}
+	if changes.ContactValue != nil {
+		u.ContactValue = *changes.ContactValue
+	}
+	if changes.BirthDate != nil {
+		u.BirthDate = changes.BirthDate
+	}
+	if changes.Language != nil {
+		u.Language = changes.Language
+	}
+	if changes.Password != nil {
+		u.Password = *changes.Password
+	}
+	if changes.Status != nil {
+		u.Status = *changes.Status
+	}
+	u.UpdatedAt = &now
+
+	return changes, nil
 }

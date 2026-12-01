@@ -2,44 +2,99 @@ package usecase
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users"
 	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/dtos"
 	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/entities"
-	"github.com/DoWithLogic/golang-clean-architecture/pkg/observability/instrumentation"
-	"github.com/DoWithLogic/golang-clean-architecture/pkg/response"
-	"github.com/DoWithLogic/golang-clean-architecture/pkg/response/app_error"
 )
 
-func (uc *usecase) UserUpdate(ctx context.Context, request dtos.UserUpdateRequest) error {
-	ctx, span := instrumentation.NewTraceSpan(ctx, "UserUpdateUC")
-	defer span.End()
+// UserUpdateUseCase orchestrates atomic partial updates to a user's profile (SRP).
+type UserUpdateUseCase struct {
+	reader  users.UserReader
+	checker users.UserExistenceChecker
+	updater users.UserUpdater
+	tx      users.TransactionManager
+	hasher  users.PasswordHasher
+	clock   users.Clock
+}
 
-	if _, err := uc.repo.UserDetail(ctx, entities.WithID(request.ID)); err != nil {
+func NewUserUpdateUseCase(
+	reader users.UserReader,
+	checker users.UserExistenceChecker,
+	updater users.UserUpdater,
+	tx users.TransactionManager,
+	hasher users.PasswordHasher,
+	clock users.Clock,
+) (*UserUpdateUseCase, error) {
+	if err := requireDep("UserReader", reader); err != nil {
+		return nil, err
+	}
+	if err := requireDep("UserExistenceChecker", checker); err != nil {
+		return nil, err
+	}
+	if err := requireDep("UserUpdater", updater); err != nil {
+		return nil, err
+	}
+	if err := requireDep("TransactionManager", tx); err != nil {
+		return nil, err
+	}
+	if err := requireDep("PasswordHasher", hasher); err != nil {
+		return nil, err
+	}
+
+	return &UserUpdateUseCase{
+		reader:  reader,
+		checker: checker,
+		updater: updater,
+		tx:      tx,
+		hasher:  hasher,
+		clock:   resolveClock(clock),
+	}, nil
+}
+
+func (uc *UserUpdateUseCase) UserUpdate(ctx context.Context, input dtos.UserUpdateInput) error {
+	if input.ID <= 0 {
+		return entities.ErrInvalidUserID
+	}
+
+	user, err := uc.reader.UserDetail(ctx, entities.WithID(input.ID))
+	if err != nil {
 		return err
 	}
 
-	if request.ContactValue != nil {
-		if uc.repo.IsUserExists(ctx, *request.ContactValue) {
-			return response.Conflict(app_error.ErrUserAlreadyExists)
+	if input.ContactValue != nil {
+		exists, err := uc.checker.IsUserExists(ctx, *input.ContactValue)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return entities.ErrUserAlreadyExists
 		}
 	}
 
 	var encryptedPassword *string
-	if request.Password != nil {
-		if newPassword := uc.crypto.EncodeSHA256(*request.Password); newPassword != "" {
-			encryptedPassword = &newPassword
+	if input.Password != nil {
+		if *input.Password == "" {
+			return entities.ErrEmptyPassword
 		}
+		hashed := uc.hasher.Hash(*input.Password)
+		encryptedPassword = &hashed
 	}
 
-	err := uc.repo.WithTx(ctx, &sql.TxOptions{}, func(tx users.Repository) error {
-		return tx.UpdateUser(ctx, request.ToUpdateUserEntity(encryptedPassword))
-	})
-
+	changes, err := user.ApplyChanges(entities.UserChanges{
+		ID:           input.ID,
+		Name:         input.Name,
+		ContactType:  input.ContactType,
+		ContactValue: input.ContactValue,
+		BirthDate:    input.BirthDate,
+		Language:     input.Language,
+		Password:     encryptedPassword,
+	}, uc.clock.Now())
 	if err != nil {
-		return response.InternalServerError(err)
+		return err
 	}
 
-	return nil
+	return uc.tx.WithinTransaction(ctx, func(txCtx context.Context) error {
+		return uc.updater.UpdateUser(txCtx, &changes)
+	})
 }
