@@ -68,12 +68,18 @@ generate-mocks:
 	@mkdir mocks 2>/dev/null || true
 	@domains="$(if $(DOMAIN),$(DOMAIN),$(DOMAINS))"; \
 	for domain in $$domains; do \
-		for file in repository security usecase; do \
-			if [ -f internal/app/$$domain/$$file.go ]; then \
-				echo "Generating mock-app for $$file: $$domain"; \
-				mockgen -source internal/app/$$domain/$$file.go -destination mocks/$$domain/$${file}_mock.go -package=mocks; \
-			fi; \
-		done; \
+		if [ -f internal/app/$$domain/repository.go ]; then \
+			echo "Generating mock-app for repository: $$domain"; \
+			mockgen -destination mocks/$$domain/repository_mock.go -package=mocks github.com/DoWithLogic/golang-clean-architecture/internal/app/$$domain Repository; \
+		fi; \
+		if [ -f internal/app/$$domain/usecase.go ]; then \
+			echo "Generating mock-app for usecase: $$domain"; \
+			mockgen -destination mocks/$$domain/usecase_mock.go -package=mocks github.com/DoWithLogic/golang-clean-architecture/internal/app/$$domain Usecase; \
+		fi; \
+		if [ -f internal/app/$$domain/security.go ]; then \
+			echo "Generating mock-app for security: $$domain"; \
+			mockgen -source internal/app/$$domain/security.go -destination mocks/$$domain/security_mock.go -package=mocks; \
+		fi; \
 	done
 
 

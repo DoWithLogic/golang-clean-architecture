@@ -25,8 +25,7 @@ type User struct {
 func NewUser(
 	name string,
 	contactType ContactType,
-	contactValue string,
-	passwordHash string,
+	contactValue, passwordHash string,
 	now time.Time,
 ) (User, error) {
 	trimmedName := strings.TrimSpace(name)

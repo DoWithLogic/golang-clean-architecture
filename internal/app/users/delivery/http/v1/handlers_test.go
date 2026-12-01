@@ -27,26 +27,33 @@ func setupRouter(h *v1.Handlers) *echo.Echo {
 	return e
 }
 
+func doJSONRequest(e *echo.Echo, method, target, body string) *httptest.ResponseRecorder {
+	var req *http.Request
+	if body != "" {
+		req = httptest.NewRequest(method, target, bytes.NewBufferString(body))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	} else {
+		req = httptest.NewRequest(method, target, nil)
+	}
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	return rec
+}
+
 func TestLoginHandler(t *testing.T) {
 	t.Run("200 on valid login", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-
-		authMock := mocks.NewMockAuthenticator(ctrl)
-		authMock.EXPECT().Login(gomock.Any(), dtos.UserLoginInput{
+		ucMock := mocks.NewMockUsecase(ctrl)
+		ucMock.EXPECT().Login(gomock.Any(), dtos.UserLoginInput{
 			ContactType:  entities.ContactTypeEmail,
 			ContactValue: "alice@example.com",
 			Password:     "secret",
 		}).Return(dtos.UserLoginOutput{AccessToken: "jwt-token", ExpiredAt: 3600}, nil)
 
-		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{Authenticator: authMock}))
+		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{Authenticator: ucMock}))
+		rec := doJSONRequest(e, http.MethodPost, "/api/v1/user/public/login",
+			`{"contact_type":"EMAIL","contact_value":"alice@example.com","password":"secret"}`)
 
-		body := `{"contact_type":"EMAIL","contact_value":"alice@example.com","password":"secret"}`
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/user/public/login", bytes.NewBufferString(body))
-		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-		rec := httptest.NewRecorder()
-
-		e.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusOK, rec.Code)
 
 		var payload map[string]any
@@ -58,30 +65,19 @@ func TestLoginHandler(t *testing.T) {
 
 	t.Run("401 when domain returns ErrInvalidCredentials", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
+		ucMock := mocks.NewMockUsecase(ctrl)
+		ucMock.EXPECT().Login(gomock.Any(), gomock.Any()).Return(dtos.UserLoginOutput{}, entities.ErrInvalidCredentials)
 
-		authMock := mocks.NewMockAuthenticator(ctrl)
-		authMock.EXPECT().Login(gomock.Any(), gomock.Any()).Return(dtos.UserLoginOutput{}, entities.ErrInvalidCredentials)
+		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{Authenticator: ucMock}))
+		rec := doJSONRequest(e, http.MethodPost, "/api/v1/user/public/login",
+			`{"contact_type":"EMAIL","contact_value":"alice@example.com","password":"bad"}`)
 
-		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{Authenticator: authMock}))
-
-		body := `{"contact_type":"EMAIL","contact_value":"alice@example.com","password":"bad"}`
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/user/public/login", bytes.NewBufferString(body))
-		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-		rec := httptest.NewRecorder()
-
-		e.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusUnauthorized, rec.Code)
 	})
 
 	t.Run("400 when payload fails validation", func(t *testing.T) {
 		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{}))
-
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/user/public/login", bytes.NewBufferString(`{}`))
-		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-		rec := httptest.NewRecorder()
-
-		e.ServeHTTP(rec, req)
+		rec := doJSONRequest(e, http.MethodPost, "/api/v1/user/public/login", `{}`)
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 }
@@ -89,24 +85,18 @@ func TestLoginHandler(t *testing.T) {
 func TestSignUpHandler(t *testing.T) {
 	t.Run("409 when user already exists", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-
-		regMock := mocks.NewMockRegistrar(ctrl)
-		regMock.EXPECT().SignUp(gomock.Any(), dtos.SignUpInput{
+		ucMock := mocks.NewMockUsecase(ctrl)
+		ucMock.EXPECT().SignUp(gomock.Any(), dtos.SignUpInput{
 			Name:         "Alice",
 			ContactType:  entities.ContactTypeEmail,
 			ContactValue: "alice@example.com",
 			Password:     "secret",
 		}).Return(entities.ErrUserAlreadyExists)
 
-		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{Registrar: regMock}))
+		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{Registrar: ucMock}))
+		rec := doJSONRequest(e, http.MethodPost, "/api/v1/user/public/sign-up",
+			`{"name":"Alice","contact_type":"EMAIL","contact_value":"alice@example.com","password":"secret"}`)
 
-		body := `{"name":"Alice","contact_type":"EMAIL","contact_value":"alice@example.com","password":"secret"}`
-		req := httptest.NewRequest(http.MethodPost, "/api/v1/user/public/sign-up", bytes.NewBufferString(body))
-		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-		rec := httptest.NewRecorder()
-
-		e.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusConflict, rec.Code)
 	})
 }
@@ -114,35 +104,23 @@ func TestSignUpHandler(t *testing.T) {
 func TestUserDetailHandlers(t *testing.T) {
 	t.Run("404 when user is not found by ID", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-
-		detailMock := mocks.NewMockUserDetailFinder(ctrl)
-		detailMock.EXPECT().UserDetail(gomock.Any(), dtos.UserDetailByIDQuery{ID: 77}).
+		ucMock := mocks.NewMockUsecase(ctrl)
+		ucMock.EXPECT().UserDetail(gomock.Any(), dtos.UserDetailByIDQuery{ID: 77}).
 			Return(dtos.UserOutput{}, entities.ErrUserNotFound)
 
-		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{UserDetailFinder: detailMock}))
-
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/user/77/detail", nil)
-		rec := httptest.NewRecorder()
-
-		e.ServeHTTP(rec, req)
+		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{UserDetailFinder: ucMock}))
+		rec := doJSONRequest(e, http.MethodGet, "/api/v1/user/77/detail", "")
 		require.Equal(t, http.StatusNotFound, rec.Code)
 	})
 
 	t.Run("decodes url-escaped contact value in HTTP delivery layer", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-
-		detailMock := mocks.NewMockUserDetailFinder(ctrl)
-		detailMock.EXPECT().UserDetail(gomock.Any(), dtos.UserDetailByContactQuery{ContactValue: "john+1@example.com"}).
+		ucMock := mocks.NewMockUsecase(ctrl)
+		ucMock.EXPECT().UserDetail(gomock.Any(), dtos.UserDetailByContactQuery{ContactValue: "john+1@example.com"}).
 			Return(dtos.UserOutput{ID: 3, Name: "John", ContactType: entities.ContactTypeEmail, ContactValue: "john+1@example.com"}, nil)
 
-		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{UserDetailFinder: detailMock}))
-
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/user/contact/john%2B1%40example.com/detail", nil)
-		rec := httptest.NewRecorder()
-
-		e.ServeHTTP(rec, req)
+		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{UserDetailFinder: ucMock}))
+		rec := doJSONRequest(e, http.MethodGet, "/api/v1/user/contact/john%2B1%40example.com/detail", "")
 		require.Equal(t, http.StatusOK, rec.Code)
 	})
 }
@@ -150,32 +128,20 @@ func TestUserDetailHandlers(t *testing.T) {
 func TestTransitionUserStatusHandler(t *testing.T) {
 	t.Run("400 when status is invalid", func(t *testing.T) {
 		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{}))
-
-		req := httptest.NewRequest(http.MethodPut, "/api/v1/user/1/status/transition", bytes.NewBufferString(`{"status":"BOGUS"}`))
-		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-		rec := httptest.NewRecorder()
-
-		e.ServeHTTP(rec, req)
+		rec := doJSONRequest(e, http.MethodPut, "/api/v1/user/1/status/transition", `{"status":"BOGUS"}`)
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 
 	t.Run("500 when unexpected infrastructure error occurs", func(t *testing.T) {
 		ctrl := gomock.NewController(t)
-		defer ctrl.Finish()
-
-		transitionMock := mocks.NewMockUserStatusTransitioner(ctrl)
-		transitionMock.EXPECT().TransitionUserStatus(gomock.Any(), dtos.TransitionUserStatusInput{
+		ucMock := mocks.NewMockUsecase(ctrl)
+		ucMock.EXPECT().TransitionUserStatus(gomock.Any(), dtos.TransitionUserStatusInput{
 			ID:     1,
 			Status: entities.UserStatusActive,
 		}).Return(errors.New("db timeout"))
 
-		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{UserStatusTransitioner: transitionMock}))
-
-		req := httptest.NewRequest(http.MethodPut, "/api/v1/user/1/status/transition", bytes.NewBufferString(`{"status":"ACTIVE"}`))
-		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-		rec := httptest.NewRecorder()
-
-		e.ServeHTTP(rec, req)
+		e := setupRouter(v1.NewHandlersWithDeps(v1.HandlerDeps{UserStatusTransitioner: ucMock}))
+		rec := doJSONRequest(e, http.MethodPut, "/api/v1/user/1/status/transition", `{"status":"ACTIVE"}`)
 		require.Equal(t, http.StatusInternalServerError, rec.Code)
 	})
 }

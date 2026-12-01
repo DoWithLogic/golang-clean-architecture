@@ -7,6 +7,21 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
+type validatable interface {
+	Validate() error
+}
+
+func bindAndValidate[T validatable](c echo.Context) (T, error) {
+	var req T
+	if err := c.Bind(&req); err != nil {
+		return req, response.BadRequest(err)
+	}
+	if err := req.Validate(); err != nil {
+		return req, response.BadRequest(err)
+	}
+	return req, nil
+}
+
 // HandlerDeps injects segregated use-case ports into HTTP handlers (ISP + DIP).
 type HandlerDeps struct {
 	Authenticator          users.Authenticator
@@ -60,13 +75,9 @@ func (h *Handlers) LoginHandler(c echo.Context) error {
 	ctx, span := instrumentation.NewTraceSpan(c.Request().Context(), "LoginHandler")
 	defer span.End()
 
-	var request LoginRequest
-	if err := c.Bind(&request); err != nil {
-		return response.ErrorBuilder(response.BadRequest(err)).Send(c)
-	}
-
-	if err := request.Validate(); err != nil {
-		return response.ErrorBuilder(response.BadRequest(err)).Send(c)
+	request, err := bindAndValidate[LoginRequest](c)
+	if err != nil {
+		return response.ErrorBuilder(err).Send(c)
 	}
 
 	authData, err := h.auth.Login(ctx, request.toInput())
@@ -91,13 +102,9 @@ func (h *Handlers) SignUpHandler(c echo.Context) error {
 	ctx, span := instrumentation.NewTraceSpan(c.Request().Context(), "SignUpHandler")
 	defer span.End()
 
-	var request SignUpRequest
-	if err := c.Bind(&request); err != nil {
-		return response.ErrorBuilder(response.BadRequest(err)).Send(c)
-	}
-
-	if err := request.Validate(); err != nil {
-		return response.ErrorBuilder(response.BadRequest(err)).Send(c)
+	request, err := bindAndValidate[SignUpRequest](c)
+	if err != nil {
+		return response.ErrorBuilder(err).Send(c)
 	}
 
 	if err := h.registrar.SignUp(ctx, request.toInput()); err != nil {
@@ -122,13 +129,9 @@ func (h *Handlers) UserDetailByIDHandler(c echo.Context) error {
 	ctx, span := instrumentation.NewTraceSpan(c.Request().Context(), "UserDetailByIDHandler")
 	defer span.End()
 
-	var request UserDetailByIDRequest
-	if err := c.Bind(&request); err != nil {
-		return response.ErrorBuilder(response.BadRequest(err)).Send(c)
-	}
-
-	if err := request.Validate(); err != nil {
-		return response.ErrorBuilder(response.BadRequest(err)).Send(c)
+	request, err := bindAndValidate[UserDetailByIDRequest](c)
+	if err != nil {
+		return response.ErrorBuilder(err).Send(c)
 	}
 
 	userData, err := h.detail.UserDetail(ctx, request.toQuery())
@@ -154,13 +157,9 @@ func (h *Handlers) UserDetailByContactValueHandler(c echo.Context) error {
 	ctx, span := instrumentation.NewTraceSpan(c.Request().Context(), "UserDetailByContactValueHandler")
 	defer span.End()
 
-	var request UserDetailByContactValueRequest
-	if err := c.Bind(&request); err != nil {
-		return response.ErrorBuilder(response.BadRequest(err)).Send(c)
-	}
-
-	if err := request.Validate(); err != nil {
-		return response.ErrorBuilder(response.BadRequest(err)).Send(c)
+	request, err := bindAndValidate[UserDetailByContactValueRequest](c)
+	if err != nil {
+		return response.ErrorBuilder(err).Send(c)
 	}
 
 	query, err := request.toQuery()
@@ -192,13 +191,9 @@ func (h *Handlers) UpdateUserHandler(c echo.Context) error {
 	ctx, span := instrumentation.NewTraceSpan(c.Request().Context(), "UpdateUserHandler")
 	defer span.End()
 
-	var request UserUpdateRequest
-	if err := c.Bind(&request); err != nil {
-		return response.ErrorBuilder(response.BadRequest(err)).Send(c)
-	}
-
-	if err := request.Validate(); err != nil {
-		return response.ErrorBuilder(response.BadRequest(err)).Send(c)
+	request, err := bindAndValidate[UserUpdateRequest](c)
+	if err != nil {
+		return response.ErrorBuilder(err).Send(c)
 	}
 
 	if err := h.updater.UserUpdate(ctx, request.toInput()); err != nil {
@@ -224,13 +219,9 @@ func (h *Handlers) TransitionUserStatusHandler(c echo.Context) error {
 	ctx, span := instrumentation.NewTraceSpan(c.Request().Context(), "TransitionUserStatusHandler")
 	defer span.End()
 
-	var request TransitionUserStatusRequest
-	if err := c.Bind(&request); err != nil {
-		return response.ErrorBuilder(response.BadRequest(err)).Send(c)
-	}
-
-	if err := request.Validate(); err != nil {
-		return response.ErrorBuilder(response.BadRequest(err)).Send(c)
+	request, err := bindAndValidate[TransitionUserStatusRequest](c)
+	if err != nil {
+		return response.ErrorBuilder(err).Send(c)
 	}
 
 	if err := h.transition.TransitionUserStatus(ctx, request.toInput()); err != nil {
