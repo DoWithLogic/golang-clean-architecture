@@ -53,7 +53,12 @@ func main() {
 		}()
 	}
 
-	if err := server.NewServer(context.Background(), cfg).Run(); err != nil {
+	srv, err := server.NewServer(context.Background(), cfg)
+	if err != nil {
+		panic(err)
+	}
+
+	if err := srv.Run(); err != nil {
 		panic(err)
 	}
 }

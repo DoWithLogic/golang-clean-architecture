@@ -1,34 +1,33 @@
 package dtos
 
-import (
-	"net/url"
+import "github.com/DoWithLogic/golang-clean-architecture/internal/app/users/entities"
 
-	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/entities"
-)
-
-type UserDetailRequest interface {
-	ToUserDetailOption() entities.UserDetailOption
+// UserDetailQuery defines a polymorphic lookup specification for fetching a user (OCP).
+type UserDetailQuery interface {
+	ToFilterOption() entities.UserDetailOption
 }
 
-type UserDetailByContactValueRequest struct {
-	ContactValue string `param:"contact_value"`
+// UserDetailByIDQuery looks up a user by ID.
+type UserDetailByIDQuery struct {
+	ID int64
 }
 
-type UserDetailByIDRequest struct {
-	ID int64 `param:"id"`
+func (q UserDetailByIDQuery) ToFilterOption() entities.UserDetailOption {
+	return entities.WithID(q.ID)
 }
 
-func (u UserDetailByContactValueRequest) ToUserDetailOption() entities.UserDetailOption {
-	decodedEmail, _ := url.QueryUnescape(u.ContactValue)
-	return entities.WithContactValue(decodedEmail)
+// UserDetailByContactQuery looks up a user by contact value.
+type UserDetailByContactQuery struct {
+	ContactValue string
 }
 
-func (u UserDetailByIDRequest) ToUserDetailOption() entities.UserDetailOption {
-	return entities.WithID(u.ID)
+func (q UserDetailByContactQuery) ToFilterOption() entities.UserDetailOption {
+	return entities.WithContactValue(q.ContactValue)
 }
 
-func ToUserDTO(u entities.User) User {
-	return User{
+// ToUserOutput maps a domain User entity to a plain boundary output model.
+func ToUserOutput(u entities.User) UserOutput {
+	return UserOutput{
 		ID:           u.ID,
 		Name:         u.Name,
 		ContactType:  u.ContactType,

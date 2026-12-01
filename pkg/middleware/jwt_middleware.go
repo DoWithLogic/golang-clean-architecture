@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"errors"
 	"strings"
 
@@ -14,12 +15,18 @@ var (
 	ErrInvalidAuthenticationCredentials = errors.New("invalid authentication credentials")
 )
 
-type Middleware struct {
-	jwtFactory *jwt.JWTFactory
+// TokenVerifier abstracts JWT verification so HTTP middleware does not depend
+// on a concrete JWT/Redis factory implementation (DIP + ISP).
+type TokenVerifier interface {
+	VerifyJWT(ctx context.Context, tokenString string) (*jwt.JWTClaims, error)
 }
 
-func New(jwtFactory *jwt.JWTFactory) *Middleware {
-	return &Middleware{jwtFactory: jwtFactory}
+type Middleware struct {
+	tokenVerifier TokenVerifier
+}
+
+func New(tokenVerifier TokenVerifier) *Middleware {
+	return &Middleware{tokenVerifier: tokenVerifier}
 }
 
 func (m *Middleware) JWTMiddleware() echo.MiddlewareFunc {
@@ -32,7 +39,7 @@ func (m *Middleware) JWTMiddleware() echo.MiddlewareFunc {
 
 			tokenString = strings.TrimPrefix(tokenString, "Bearer ")
 
-			claims, err := m.jwtFactory.VerifyJWT(c.Request().Context(), tokenString)
+			claims, err := m.tokenVerifier.VerifyJWT(c.Request().Context(), tokenString)
 			if err != nil {
 				return response.ErrorBuilder(response.Unauthorized(ErrInvalidAuthenticationCredentials)).Send(c)
 			}

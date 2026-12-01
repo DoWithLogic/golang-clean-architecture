@@ -68,7 +68,7 @@ generate-mocks:
 	@mkdir mocks 2>/dev/null || true
 	@domains="$(if $(DOMAIN),$(DOMAIN),$(DOMAINS))"; \
 	for domain in $$domains; do \
-		for file in repository usecase; do \
+		for file in repository security usecase; do \
 			if [ -f internal/app/$$domain/$$file.go ]; then \
 				echo "Generating mock-app for $$file: $$domain"; \
 				mockgen -source internal/app/$$domain/$$file.go -destination mocks/$$domain/$${file}_mock.go -package=mocks; \
@@ -85,7 +85,7 @@ unit-test:
 	@go test \
 		--race -count=1 -cpu=1 -parallel=1 -timeout=90s -failfast -vet= \
 		-cover -covermode=atomic -coverprofile=./.coverage/unit.out \
-		./internal/users/usecase/...
+		./internal/app/...
 
 ## integration-test: will test with integration tags
 .PHONY: integration-test
@@ -94,7 +94,7 @@ integration-test:
 	@go clean -testcache
 	@go test --race -timeout=90s -failfast \
 		-vet= -cover -covermode=atomic -coverprofile=./.coverage/integration.out -tags=integration \
-		./internal/users/repository/...
+		./tests/...
 
 ## run-integration-test: will run integration test with any dependencies
 .PHONY: run-integration-test

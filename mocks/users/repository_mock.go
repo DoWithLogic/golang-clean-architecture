@@ -11,19 +11,208 @@ package mocks
 
 import (
 	context "context"
-	sql "database/sql"
 	reflect "reflect"
 
-	users "github.com/DoWithLogic/golang-clean-architecture/internal/app/users"
 	entities "github.com/DoWithLogic/golang-clean-architecture/internal/app/users/entities"
 	gomock "go.uber.org/mock/gomock"
 )
+
+// MockUserReader is a mock of UserReader interface.
+type MockUserReader struct {
+	ctrl     *gomock.Controller
+	recorder *MockUserReaderMockRecorder
+}
+
+// MockUserReaderMockRecorder is the mock recorder for MockUserReader.
+type MockUserReaderMockRecorder struct {
+	mock *MockUserReader
+}
+
+// NewMockUserReader creates a new mock instance.
+func NewMockUserReader(ctrl *gomock.Controller) *MockUserReader {
+	mock := &MockUserReader{ctrl: ctrl}
+	mock.recorder = &MockUserReaderMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockUserReader) EXPECT() *MockUserReaderMockRecorder {
+	return m.recorder
+}
+
+// UserDetail mocks base method.
+func (m *MockUserReader) UserDetail(ctx context.Context, opts ...entities.UserDetailOption) (entities.User, error) {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "UserDetail", varargs...)
+	ret0, _ := ret[0].(entities.User)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UserDetail indicates an expected call of UserDetail.
+func (mr *MockUserReaderMockRecorder) UserDetail(ctx any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UserDetail", reflect.TypeOf((*MockUserReader)(nil).UserDetail), varargs...)
+}
+
+// MockUserExistenceChecker is a mock of UserExistenceChecker interface.
+type MockUserExistenceChecker struct {
+	ctrl     *gomock.Controller
+	recorder *MockUserExistenceCheckerMockRecorder
+}
+
+// MockUserExistenceCheckerMockRecorder is the mock recorder for MockUserExistenceChecker.
+type MockUserExistenceCheckerMockRecorder struct {
+	mock *MockUserExistenceChecker
+}
+
+// NewMockUserExistenceChecker creates a new mock instance.
+func NewMockUserExistenceChecker(ctrl *gomock.Controller) *MockUserExistenceChecker {
+	mock := &MockUserExistenceChecker{ctrl: ctrl}
+	mock.recorder = &MockUserExistenceCheckerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockUserExistenceChecker) EXPECT() *MockUserExistenceCheckerMockRecorder {
+	return m.recorder
+}
+
+// IsUserExists mocks base method.
+func (m *MockUserExistenceChecker) IsUserExists(ctx context.Context, contactValue string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IsUserExists", ctx, contactValue)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// IsUserExists indicates an expected call of IsUserExists.
+func (mr *MockUserExistenceCheckerMockRecorder) IsUserExists(ctx, contactValue any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsUserExists", reflect.TypeOf((*MockUserExistenceChecker)(nil).IsUserExists), ctx, contactValue)
+}
+
+// MockUserCreator is a mock of UserCreator interface.
+type MockUserCreator struct {
+	ctrl     *gomock.Controller
+	recorder *MockUserCreatorMockRecorder
+}
+
+// MockUserCreatorMockRecorder is the mock recorder for MockUserCreator.
+type MockUserCreatorMockRecorder struct {
+	mock *MockUserCreator
+}
+
+// NewMockUserCreator creates a new mock instance.
+func NewMockUserCreator(ctrl *gomock.Controller) *MockUserCreator {
+	mock := &MockUserCreator{ctrl: ctrl}
+	mock.recorder = &MockUserCreatorMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockUserCreator) EXPECT() *MockUserCreatorMockRecorder {
+	return m.recorder
+}
+
+// AddUser mocks base method.
+func (m *MockUserCreator) AddUser(ctx context.Context, user *entities.User) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AddUser", ctx, user)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AddUser indicates an expected call of AddUser.
+func (mr *MockUserCreatorMockRecorder) AddUser(ctx, user any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AddUser", reflect.TypeOf((*MockUserCreator)(nil).AddUser), ctx, user)
+}
+
+// MockUserUpdater is a mock of UserUpdater interface.
+type MockUserUpdater struct {
+	ctrl     *gomock.Controller
+	recorder *MockUserUpdaterMockRecorder
+}
+
+// MockUserUpdaterMockRecorder is the mock recorder for MockUserUpdater.
+type MockUserUpdaterMockRecorder struct {
+	mock *MockUserUpdater
+}
+
+// NewMockUserUpdater creates a new mock instance.
+func NewMockUserUpdater(ctrl *gomock.Controller) *MockUserUpdater {
+	mock := &MockUserUpdater{ctrl: ctrl}
+	mock.recorder = &MockUserUpdaterMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockUserUpdater) EXPECT() *MockUserUpdaterMockRecorder {
+	return m.recorder
+}
+
+// UpdateUser mocks base method.
+func (m *MockUserUpdater) UpdateUser(ctx context.Context, changes *entities.UserChanges) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateUser", ctx, changes)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateUser indicates an expected call of UpdateUser.
+func (mr *MockUserUpdaterMockRecorder) UpdateUser(ctx, changes any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUser", reflect.TypeOf((*MockUserUpdater)(nil).UpdateUser), ctx, changes)
+}
+
+// MockTransactionManager is a mock of TransactionManager interface.
+type MockTransactionManager struct {
+	ctrl     *gomock.Controller
+	recorder *MockTransactionManagerMockRecorder
+}
+
+// MockTransactionManagerMockRecorder is the mock recorder for MockTransactionManager.
+type MockTransactionManagerMockRecorder struct {
+	mock *MockTransactionManager
+}
+
+// NewMockTransactionManager creates a new mock instance.
+func NewMockTransactionManager(ctrl *gomock.Controller) *MockTransactionManager {
+	mock := &MockTransactionManager{ctrl: ctrl}
+	mock.recorder = &MockTransactionManagerMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockTransactionManager) EXPECT() *MockTransactionManagerMockRecorder {
+	return m.recorder
+}
+
+// WithinTransaction mocks base method.
+func (m *MockTransactionManager) WithinTransaction(ctx context.Context, fn func(context.Context) error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WithinTransaction", ctx, fn)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// WithinTransaction indicates an expected call of WithinTransaction.
+func (mr *MockTransactionManagerMockRecorder) WithinTransaction(ctx, fn any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithinTransaction", reflect.TypeOf((*MockTransactionManager)(nil).WithinTransaction), ctx, fn)
+}
 
 // MockRepository is a mock of Repository interface.
 type MockRepository struct {
 	ctrl     *gomock.Controller
 	recorder *MockRepositoryMockRecorder
-	isgomock struct{}
 }
 
 // MockRepositoryMockRecorder is the mock recorder for MockRepository.
@@ -58,11 +247,12 @@ func (mr *MockRepositoryMockRecorder) AddUser(ctx, user any) *gomock.Call {
 }
 
 // IsUserExists mocks base method.
-func (m *MockRepository) IsUserExists(ctx context.Context, contactValue string) bool {
+func (m *MockRepository) IsUserExists(ctx context.Context, contactValue string) (bool, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "IsUserExists", ctx, contactValue)
 	ret0, _ := ret[0].(bool)
-	return ret0
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // IsUserExists indicates an expected call of IsUserExists.
@@ -72,17 +262,17 @@ func (mr *MockRepositoryMockRecorder) IsUserExists(ctx, contactValue any) *gomoc
 }
 
 // UpdateUser mocks base method.
-func (m *MockRepository) UpdateUser(ctx context.Context, user *entities.UpdateUser) error {
+func (m *MockRepository) UpdateUser(ctx context.Context, changes *entities.UserChanges) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateUser", ctx, user)
+	ret := m.ctrl.Call(m, "UpdateUser", ctx, changes)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // UpdateUser indicates an expected call of UpdateUser.
-func (mr *MockRepositoryMockRecorder) UpdateUser(ctx, user any) *gomock.Call {
+func (mr *MockRepositoryMockRecorder) UpdateUser(ctx, changes any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUser", reflect.TypeOf((*MockRepository)(nil).UpdateUser), ctx, user)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUser", reflect.TypeOf((*MockRepository)(nil).UpdateUser), ctx, changes)
 }
 
 // UserDetail mocks base method.
@@ -105,16 +295,16 @@ func (mr *MockRepositoryMockRecorder) UserDetail(ctx any, opts ...any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UserDetail", reflect.TypeOf((*MockRepository)(nil).UserDetail), varargs...)
 }
 
-// WithTx mocks base method.
-func (m *MockRepository) WithTx(ctx context.Context, opt *sql.TxOptions, cb func(users.Repository) error) error {
+// WithinTransaction mocks base method.
+func (m *MockRepository) WithinTransaction(ctx context.Context, fn func(context.Context) error) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "WithTx", ctx, opt, cb)
+	ret := m.ctrl.Call(m, "WithinTransaction", ctx, fn)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
-// WithTx indicates an expected call of WithTx.
-func (mr *MockRepositoryMockRecorder) WithTx(ctx, opt, cb any) *gomock.Call {
+// WithinTransaction indicates an expected call of WithinTransaction.
+func (mr *MockRepositoryMockRecorder) WithinTransaction(ctx, fn any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithTx", reflect.TypeOf((*MockRepository)(nil).WithTx), ctx, opt, cb)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithinTransaction", reflect.TypeOf((*MockRepository)(nil).WithinTransaction), ctx, fn)
 }

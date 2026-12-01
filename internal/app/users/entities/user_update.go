@@ -1,19 +1,49 @@
 package entities
 
 import (
+	"strings"
 	"time"
-
-	"github.com/DoWithLogic/golang-clean-architecture/pkg/types"
 )
 
-type UpdateUser struct {
-	ID           int64               `gorm:"column:id;primaryKey;autoIncrement"`
-	Name         *string             `gorm:"column:name"`
-	ContactType  *types.CONTACT_TYPE `gorm:"column:contact_type"`
-	ContactValue *string             `gorm:"column:contact_value"`
-	BirthDate    *string             `gorm:"column:birth_date"`
-	Language     *types.LANGUAGE     `gorm:"column:language"`
-	Password     *string             `gorm:"column:password"`
-	Status       *types.USER_STATUS  `gorm:"column:status"`
-	UpdatedAt    time.Time           `gorm:"column:updated_at"`
+// UserChanges represents a persistence-agnostic partial update to a User.
+// Persistence tags (e.g. GORM column annotations) belong strictly in the repository layer.
+type UserChanges struct {
+	ID           int64
+	Name         *string
+	ContactType  *ContactType
+	ContactValue *string
+	BirthDate    *string
+	Language     *Language
+	Password     *string
+	Status       *UserStatus
+	UpdatedAt    time.Time
+}
+
+// Validate checks domain invariants for any non-nil fields in the update payload.
+func (c UserChanges) Validate() error {
+	if c.Name != nil && strings.TrimSpace(*c.Name) == "" {
+		return ErrEmptyName
+	}
+
+	if c.ContactType != nil && !c.ContactType.IsValid() {
+		return ErrInvalidContactType
+	}
+
+	if c.ContactValue != nil && strings.TrimSpace(*c.ContactValue) == "" {
+		return ErrEmptyContactValue
+	}
+
+	if c.Language != nil && !c.Language.IsValid() {
+		return ErrInvalidLanguage
+	}
+
+	if c.Password != nil && *c.Password == "" {
+		return ErrEmptyPassword
+	}
+
+	if c.Status != nil && !c.Status.IsValid() {
+		return ErrInvalidUserStatus
+	}
+
+	return nil
 }

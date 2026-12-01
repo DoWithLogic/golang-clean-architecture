@@ -1,34 +1,16 @@
 package dtos
 
-import (
-	"github.com/DoWithLogic/golang-clean-architecture/pkg/types"
-	"github.com/invopop/validation"
-)
+import "github.com/DoWithLogic/golang-clean-architecture/internal/app/users/entities"
 
-type (
-	UserLoginRequest struct {
-		ContactType  types.CONTACT_TYPE `json:"contact_type"`
-		ContactValue string             `json:"contact_value"`
-		Password     string             `json:"password"`
-	}
-
-	UserLoginResponse struct {
-		AccessToken string `json:"access_token"`
-		ExpiredAt   int64  `json:"expired_at"`
-	}
-)
-
-func (ulr UserLoginRequest) Validate() error {
-	return validation.ValidateStruct(&ulr,
-		validation.Field(&ulr.ContactType, validation.Required),
-		validation.Field(&ulr.ContactValue, validation.Required),
-		validation.Field(&ulr.Password, validation.Required),
-	)
+// UserLoginInput is the transport-agnostic input model for authenticating a user.
+type UserLoginInput struct {
+	ContactType  entities.ContactType
+	ContactValue string
+	Password     string
 }
 
-func ToUserLoginResponse(accessToken string, expiredAt int64) UserLoginResponse {
-	return UserLoginResponse{
-		AccessToken: accessToken,
-		ExpiredAt:   expiredAt,
-	}
+// UserLoginOutput is the transport-agnostic output model returned after authentication.
+type UserLoginOutput struct {
+	AccessToken string
+	ExpiredAt   int64
 }

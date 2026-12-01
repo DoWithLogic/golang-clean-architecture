@@ -3,23 +3,67 @@ package usecase
 import (
 	"context"
 
+	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users"
 	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/dtos"
-	"github.com/DoWithLogic/golang-clean-architecture/pkg/observability/instrumentation"
-	"github.com/DoWithLogic/golang-clean-architecture/pkg/response"
-	"github.com/DoWithLogic/golang-clean-architecture/pkg/response/app_error"
+	"github.com/DoWithLogic/golang-clean-architecture/internal/app/users/entities"
 )
 
-func (uc *usecase) SignUp(ctx context.Context, request dtos.SignUpRequest) error {
-	ctx, span := instrumentation.NewTraceSpan(ctx, "SignUpUC")
-	defer span.End()
+// SignUpUseCase orchestrates new user registration (SRP).
+// It depends solely on UserExistenceChecker, UserCreator, PasswordHasher, and Clock (ISP + DIP).
+type SignUpUseCase struct {
+	checker users.UserExistenceChecker
+	creator users.UserCreator
+	hasher  users.PasswordHasher
+	clock   users.Clock
+}
 
-	if uc.repo.IsUserExists(ctx, request.ContactValue) {
-		return response.Conflict(app_error.ErrUserAlreadyExists)
+func NewSignUpUseCase(
+	checker users.UserExistenceChecker,
+	creator users.UserCreator,
+	hasher users.PasswordHasher,
+	clock users.Clock,
+) (*SignUpUseCase, error) {
+	if err := requireDep("UserExistenceChecker", checker); err != nil {
+		return nil, err
+	}
+	if err := requireDep("UserCreator", creator); err != nil {
+		return nil, err
+	}
+	if err := requireDep("PasswordHasher", hasher); err != nil {
+		return nil, err
 	}
 
-	if err := uc.repo.AddUser(ctx, request.ToUserEntity(uc.crypto.EncodeSHA256(request.Password))); err != nil {
+	return &SignUpUseCase{
+		checker: checker,
+		creator: creator,
+		hasher:  hasher,
+		clock:   resolveClock(clock),
+	}, nil
+}
+
+func (uc *SignUpUseCase) SignUp(ctx context.Context, input dtos.SignUpInput) error {
+	if input.Password == "" {
+		return entities.ErrEmptyPassword
+	}
+
+	user, err := entities.NewUser(
+		input.Name,
+		input.ContactType,
+		input.ContactValue,
+		uc.hasher.Hash(input.Password),
+		uc.clock.Now(),
+	)
+	if err != nil {
 		return err
 	}
 
-	return nil
+	exists, err := uc.checker.IsUserExists(ctx, user.ContactValue)
+	if err != nil {
+		return err
+	}
+	if exists {
+		return entities.ErrUserAlreadyExists
+	}
+
+	return uc.creator.AddUser(ctx, &user)
 }
